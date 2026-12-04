@@ -98,6 +98,7 @@ fun AgentScreen(
                     Column {
                         Text("Offline LLM Agent", fontSize = 17.sp, fontWeight = FontWeight.Bold)
                         Text(state.memoryText, fontSize = 11.sp, color = Color(0xFF38BDF8))
+                        Text(state.backendText, fontSize = 10.sp, color = Color(0xFFFBBF24))
                     }
                 },
                 actions = {
