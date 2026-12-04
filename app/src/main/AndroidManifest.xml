@@ -24,12 +24,14 @@
         </activity>
         <service
             android:name=".AgentNotificationListener"
+            android:exported="true"
+            android:label="Offline LLM Agent Listener"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
-            android:exported="true">
+            android:process=":listener">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
-        </service>
+        </service
     </application>
 
 </manifest>
