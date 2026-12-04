@@ -4,8 +4,10 @@
 #include <atomic>
 #include <algorithm>
 #include <thread>
+#include <cstdio>
 #include <android/log.h>
 #include "llama.h"
+#include "ggml-backend.h"
 
 #define TAG "LlamaJNI"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
@@ -13,11 +15,21 @@
 
 static llama_model *g_model = nullptr;
 static llama_context *g_ctx = nullptr;
+static std::atomic<bool> g_backend_ready{false};
 static std::atomic<bool> g_abort{false};
+
+static void ensure_backend_initialized() {
+    bool expected = false;
+    if (g_backend_ready.compare_exchange_strong(expected, true)) {
+        ggml_backend_load_all();
+        llama_backend_init();
+        LOGI("llama & ggml backends initialized");
+    }
+}
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_offline_llm_agent_NativeLlamaEngine_nativeInitBackend(JNIEnv *, jobject) {
-    llama_backend_init();
+    ensure_backend_initialized();
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -25,21 +37,51 @@ Java_com_offline_llm_agent_NativeLlamaEngine_nativeStopGeneration(JNIEnv *, jobj
     g_abort.store(true);
 }
 
+extern "C" JNIEXPORT void JNICALL
+Java_com_offline_llm_agent_NativeLlamaEngine_nativeUnloadModel(JNIEnv *, jobject) {
+    g_abort.store(true);
+    if (g_ctx) {
+        llama_free(g_ctx);
+        g_ctx = nullptr;
+    }
+    if (g_model) {
+        llama_model_free(g_model);
+        g_model = nullptr;
+    }
+    LOGI("Model and context unloaded");
+}
+
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_offline_llm_agent_NativeLlamaEngine_nativeLoadModel(
         JNIEnv *env, jobject, jstring modelPath) {
+    ensure_backend_initialized();
+
+    if (!modelPath) {
+        LOGE("modelPath is null");
+        return JNI_FALSE;
+    }
+
     if (g_ctx) { llama_free(g_ctx); g_ctx = nullptr; }
     if (g_model) { llama_model_free(g_model); g_model = nullptr; }
 
-    const char *path = env->GetStringUTFChars(modelPath, nullptr);
+    const char *rawPath = env->GetStringUTFChars(modelPath, nullptr);
+    std::string path(rawPath ? rawPath : "");
+    if (rawPath) env->ReleaseStringUTFChars(modelPath, rawPath);
+
+    FILE *fp = std::fopen(path.c_str(), "rb");
+    if (!fp) {
+        LOGE("Cannot open GGUF file at path: %s", path.c_str());
+        return JNI_FALSE;
+    }
+    std::fclose(fp);
+
+    LOGI("Loading GGUF from: %s", path.c_str());
     llama_model_params mparams = llama_model_default_params();
-    // mmap is enabled by default in llama_model_default_params()
+    mparams.n_gpu_layers = 0;
 
-    g_model = llama_model_load_from_file(path, mparams);
-    env->ReleaseStringUTFChars(modelPath, path);
-
+    g_model = llama_model_load_from_file(path.c_str(), mparams);
     if (!g_model) {
-        LOGE("Failed to load GGUF model");
+        LOGE("llama_model_load_from_file returned null for: %s", path.c_str());
         return JNI_FALSE;
     }
 
@@ -54,15 +96,22 @@ Java_com_offline_llm_agent_NativeLlamaEngine_nativeLoadModel(
     cparams.n_threads_batch = threads;
 
     g_ctx = llama_init_from_model(g_model, cparams);
-    LOGI("Model loaded. Active threads: %d", threads);
-    return g_ctx != nullptr ? JNI_TRUE : JNI_FALSE;
+    if (!g_ctx) {
+        LOGE("llama_init_from_model failed (check RAM / n_ctx)");
+        llama_model_free(g_model);
+        g_model = nullptr;
+        return JNI_FALSE;
+    }
+
+    LOGI("Model and context ready. Active threads: %d", threads);
+    return JNI_TRUE;
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_offline_llm_agent_NativeLlamaEngine_nativeGenerate(
         JNIEnv *env, jobject, jstring promptStr, jint maxTokens, jobject callback) {
-    if (!g_model || !g_ctx) {
-        LOGE("Model or context is null");
+    if (!g_model || !g_ctx || !promptStr || !callback) {
+        LOGE("Invalid state or null arguments in nativeGenerate");
         return;
     }
 
@@ -77,8 +126,8 @@ Java_com_offline_llm_agent_NativeLlamaEngine_nativeGenerate(
     }
 
     const char *rawPrompt = env->GetStringUTFChars(promptStr, nullptr);
-    std::string prompt(rawPrompt);
-    env->ReleaseStringUTFChars(promptStr, rawPrompt);
+    std::string prompt(rawPrompt ? rawPrompt : "");
+    if (rawPrompt) env->ReleaseStringUTFChars(promptStr, rawPrompt);
 
     const llama_vocab *vocab = llama_model_get_vocab(g_model);
     std::vector<llama_token> tokens(prompt.size() + 32);
@@ -91,6 +140,10 @@ Java_com_offline_llm_agent_NativeLlamaEngine_nativeGenerate(
         n_tokens = llama_tokenize(
                 vocab, prompt.c_str(), static_cast<int>(prompt.size()),
                 tokens.data(), static_cast<int>(tokens.size()), true, true);
+    }
+    if (n_tokens <= 0) {
+        LOGE("Prompt tokenization returned 0 tokens");
+        return;
     }
     tokens.resize(n_tokens);
     LOGI("Prompt tokenized: %d tokens", n_tokens);
