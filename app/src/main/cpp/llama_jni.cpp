@@ -33,8 +33,7 @@ Java_com_offline_llm_agent_NativeLlamaEngine_nativeLoadModel(
 
     const char *path = env->GetStringUTFChars(modelPath, nullptr);
     llama_model_params mparams = llama_model_default_params();
-    mparams.use_mmap = true;
-    mparams.use_mlock = false;
+    // mmap is enabled by default in llama_model_default_params()
 
     g_model = llama_model_load_from_file(path, mparams);
     env->ReleaseStringUTFChars(modelPath, path);
@@ -45,7 +44,7 @@ Java_com_offline_llm_agent_NativeLlamaEngine_nativeLoadModel(
     }
 
     int hw = static_cast<int>(std::thread::hardware_concurrency());
-    int threads = std::clamp(hw / 2, 2, 4); // Pin to big cores only
+    int threads = std::clamp(hw / 2, 2, 4);
 
     llama_context_params cparams = llama_context_default_params();
     cparams.n_ctx = 2048;
@@ -68,7 +67,7 @@ Java_com_offline_llm_agent_NativeLlamaEngine_nativeGenerate(
     }
 
     g_abort.store(false);
-    llama_kv_self_clear(g_ctx);
+    llama_memory_clear(llama_get_memory(g_ctx), true);
 
     jclass cbClass = env->GetObjectClass(callback);
     jmethodID onTokenId = env->GetMethodID(cbClass, "onToken", "(Ljava/lang/String;)V");
@@ -84,25 +83,37 @@ Java_com_offline_llm_agent_NativeLlamaEngine_nativeGenerate(
     const llama_vocab *vocab = llama_model_get_vocab(g_model);
     std::vector<llama_token> tokens(prompt.size() + 32);
     int n_tokens = llama_tokenize(
-            vocab, prompt.c_str(), prompt.size(),
-            tokens.data(), tokens.size(), true, true);
+            vocab, prompt.c_str(), static_cast<int>(prompt.size()),
+            tokens.data(), static_cast<int>(tokens.size()), true, true);
 
     if (n_tokens < 0) {
         tokens.resize(-n_tokens);
         n_tokens = llama_tokenize(
-                vocab, prompt.c_str(), prompt.size(),
-                tokens.data(), tokens.size(), true, true);
+                vocab, prompt.c_str(), static_cast<int>(prompt.size()),
+                tokens.data(), static_cast<int>(tokens.size()), true, true);
     }
     tokens.resize(n_tokens);
     LOGI("Prompt tokenized: %d tokens", n_tokens);
 
-    // Evaluate prompt in chunks of n_batch (256)
+    llama_batch batch = llama_batch_init(256, 0, 1);
+
     for (int i = 0; i < n_tokens; i += 256) {
-        if (g_abort.load()) return;
+        if (g_abort.load()) {
+            llama_batch_free(batch);
+            return;
+        }
         int chunk = std::min(256, n_tokens - i);
-        llama_batch batch = llama_batch_get_one(tokens.data() + i, chunk);
+        batch.n_tokens = chunk;
+        for (int j = 0; j < chunk; ++j) {
+            batch.token[j] = tokens[i + j];
+            batch.pos[j] = i + j;
+            batch.n_seq_id[j] = 1;
+            batch.seq_id[j][0] = 0;
+            batch.logits[j] = (i + j == n_tokens - 1) ? 1 : 0;
+        }
         if (llama_decode(g_ctx, batch) != 0) {
             LOGE("llama_decode failed during prompt prefill");
+            llama_batch_free(batch);
             return;
         }
     }
@@ -113,6 +124,8 @@ Java_com_offline_llm_agent_NativeLlamaEngine_nativeGenerate(
     llama_sampler_chain_add(sampler, llama_sampler_init_dist(42));
 
     std::string utf8_buf;
+    int cur_pos = n_tokens;
+
     for (int step = 0; step < maxTokens; ++step) {
         if (g_abort.load()) break;
 
@@ -123,7 +136,6 @@ Java_com_offline_llm_agent_NativeLlamaEngine_nativeGenerate(
         int len = llama_token_to_piece(vocab, id, piece, sizeof(piece), 0, true);
         if (len > 0) {
             utf8_buf.append(piece, len);
-            // Emit only valid complete UTF-8 sequences to prevent JNI abort
             jstring jTok = env->NewStringUTF(utf8_buf.c_str());
             if (env->ExceptionCheck()) {
                 env->ExceptionClear();
@@ -134,11 +146,19 @@ Java_com_offline_llm_agent_NativeLlamaEngine_nativeGenerate(
             }
         }
 
-        llama_batch next = llama_batch_get_one(&id, 1);
-        if (llama_decode(g_ctx, next) != 0) {
+        batch.n_tokens = 1;
+        batch.token[0] = id;
+        batch.pos[0] = cur_pos++;
+        batch.n_seq_id[0] = 1;
+        batch.seq_id[0][0] = 0;
+        batch.logits[0] = 1;
+
+        if (llama_decode(g_ctx, batch) != 0) {
             LOGE("llama_decode failed at step %d", step);
             break;
         }
     }
+
+    llama_batch_free(batch);
     llama_sampler_free(sampler);
 }
