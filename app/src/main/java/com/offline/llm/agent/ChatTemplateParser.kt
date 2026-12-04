@@ -14,7 +14,11 @@ object ChatTemplateParser {
 
     fun detectFormat(modelName: String): PromptFormat {
         val lower = modelName.lowercase()
-        return if (lower.contains("llama-3") || lower.contains("llama3")) {
+        return if (
+            lower.contains("llama-3") ||
+            lower.contains("llama3") ||
+            lower.contains("dhir")
+        ) {
             PromptFormat.LLAMA3
         } else {
             PromptFormat.CHATML

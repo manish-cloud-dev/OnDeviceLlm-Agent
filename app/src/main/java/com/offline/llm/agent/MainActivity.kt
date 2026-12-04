@@ -139,13 +139,30 @@ fun AgentScreen(
                     .fillMaxWidth()
                     .padding(bottom = 8.dp)
             ) {
-                Text(
-                    text = state.backendText,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFFFBBF24),
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = state.backendText,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFFFBBF24)
+                    )
+                    FilterChip(
+                        selected = state.isAgentMode,
+                        onClick = { viewModel.toggleMode() },
+                        label = {
+                            Text(
+                                text = if (state.isAgentMode) "Agent + Tools" else "Chat Only",
+                                fontSize = 11.sp
+                            )
+                        }
+                    )
+                }
             }
 
             Row(
@@ -287,7 +304,12 @@ fun AgentScreen(
                     value = inputText,
                     onValueChange = { inputText = it },
                     modifier = Modifier.weight(1f),
-                    placeholder = { Text("Ask agent (e.g., Check battery & storage)") },
+                    placeholder = {
+                        Text(
+                            if (state.isAgentMode) "Ask agent (battery, storage, WhatsApp)..."
+                            else "Chat directly with model..."
+                        )
+                    },
                     singleLine = true
                 )
 
