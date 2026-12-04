@@ -19,6 +19,7 @@ data class AgentUiState(
     val isModelLoaded: Boolean = false,
     val isModelLoading: Boolean = false,
     val isGenerating: Boolean = false,
+    val isAgentMode: Boolean = true,
     val messages: List<AgentMessage> = emptyList(),
     val statusText: String = "Tap 'Pick .gguf' to select your model",
     val memoryText: String = "",
@@ -41,6 +42,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         refreshModelsAndMemory()
+    }
+
+    fun toggleMode() {
+        _uiState.update { state ->
+            val nextMode = !state.isAgentMode
+            state.copy(
+                isAgentMode = nextMode,
+                statusText = if (nextMode) "Mode: Agent + Tools" else "Mode: Chat Only"
+            )
+        }
     }
 
     fun refreshModelsAndMemory() {
@@ -126,19 +137,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         stopGeneration()
 
+        val isAgent = _uiState.value.isAgentMode
         val recentHistory = _uiState.value.messages.takeLast(6) + AgentMessage("user", trimmed)
         _uiState.update {
             it.copy(
                 messages = recentHistory + AgentMessage("assistant", ""),
                 isGenerating = true,
-                statusText = "Agent thinking..."
+                statusText = if (isAgent) "Agent thinking..." else "Generating..."
             )
         }
 
         val format = ChatTemplateParser.detectFormat(currentModel.name)
 
         activeJob = viewModelScope.launch {
-            agent.runTask(recentHistory, format).collect { event ->
+            agent.runTask(recentHistory, format, agentMode = isAgent).collect { event ->
                 when (event) {
                     is AgentEvent.Token -> {
                         val mem = memoryGuardian.checkMemory()
