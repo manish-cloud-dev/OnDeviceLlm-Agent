@@ -17,6 +17,13 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Ensure llama.cpp source exists
+        run: |
+          if [ ! -f "app/src/main/cpp/llama.cpp/CMakeLists.txt" ]; then
+            rm -rf app/src/main/cpp/llama.cpp
+            git clone --depth 1 https://$$@@://github.com app/src/main/cpp/llama.cpp
+          fi
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
