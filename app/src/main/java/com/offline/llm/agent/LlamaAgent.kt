@@ -17,12 +17,13 @@ class LlamaAgent(
     private val memoryGuardian: MemoryGuardian
 ) {
     private val systemPrompt = """
-You are an offline Android AI agent. You can inspect the device using JSON tool calls.
+You are an offline Android AI agent. You can inspect the device and WhatsApp messages using JSON tool calls.
 Available tools:
 - {"tool": "get_device_status"} -> Returns battery percentage, Android SDK, and CPU architecture.
 - {"tool": "check_storage"} -> Returns available and total internal storage in GB.
+- {"tool": "get_whatsapp_messages"} -> Returns recent incoming WhatsApp messages (sender, message, time).
 
-To use a tool, output ONLY a single JSON object like {"tool": "get_device_status"} and stop.
+To use a tool, output ONLY a single JSON object like {"tool": "get_whatsapp_messages"} and stop.
 Otherwise, answer the user directly and concisely.
 """.trimIndent()
 
@@ -63,9 +64,7 @@ Otherwise, answer the user directly and concisely.
             if (requestedTool != null) {
                 val observation = tools.executeTool(requestedTool)
                 emit(AgentEvent.ToolCall(requestedTool, observation))
-                workingHistory.add(AgentEvent.ToolCall::class.java.let {
-                    AgentMessage("assistant", fullResponse)
-                })
+                workingHistory.add(AgentMessage("assistant", fullResponse))
                 workingHistory.add(AgentMessage("tool", observation))
             } else {
                 emit(AgentEvent.Completed)
