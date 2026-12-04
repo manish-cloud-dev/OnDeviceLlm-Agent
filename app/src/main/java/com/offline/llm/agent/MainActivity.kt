@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -27,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import kotlin.system.exitProcess
 
 class MainActivity : ComponentActivity() {
 
@@ -43,10 +45,16 @@ class MainActivity : ComponentActivity() {
                     onQuitApp = {
                         viewModel.shutdownAndRelease()
                         finishAndRemoveTask()
+                        exitProcess(0)
                     }
                 )
             }
         }
+    }
+
+    override fun onDestroy() {
+        viewModel.shutdownAndRelease()
+        super.onDestroy()
     }
 }
 
@@ -106,7 +114,10 @@ fun AgentScreen(
                             Icon(Icons.Default.Stop, contentDescription = "Stop", tint = Color(0xFFF87171))
                         }
                     }
-                    IconButton(onClick = { viewModel.restartSession() }) {
+                    IconButton(onClick = {
+                        inputText = ""
+                        viewModel.restartSession()
+                    }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Restart Session")
                     }
                     IconButton(onClick = { showQuitDialog = true }) {
@@ -115,8 +126,7 @@ fun AgentScreen(
                 }
             )
         }
-    ) { padding ->
-        Column(
+    ) { padding ->        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
@@ -205,7 +215,15 @@ fun AgentScreen(
                 Text(state.perfText, fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = Color(0xFF4ADE80))
             }
 
+            val listState = rememberLazyListState()
+            LaunchedEffect(state.messages.size, state.messages.lastOrNull()?.content?.length) {
+                if (state.messages.isNotEmpty()) {
+                    listState.animateScrollToItem(state.messages.lastIndex)
+                }
+            }
+
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
@@ -284,3 +302,4 @@ fun AgentScreen(
         }
     }
 }
+
