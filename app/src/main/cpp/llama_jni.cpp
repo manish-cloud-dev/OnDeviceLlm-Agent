@@ -5,6 +5,7 @@
 #include <mutex>
 #include <algorithm>
 #include <cstdio>
+#include <malloc.h>
 #include <sys/stat.h>
 #include <android/log.h>
 #include "llama.h"
@@ -18,6 +19,12 @@ static llama_context *g_ctx = nullptr;
 static std::mutex g_engine_mutex;
 static std::atomic<bool> g_backend_ready{false};
 static std::atomic<bool> g_abort{false};
+
+static void purge_native_heap() {
+#if defined(__ANDROID__)
+    mallopt(M_PURGE, 0);
+#endif
+}
 
 static void ensure_backend_initialized() {
     bool expected = false;
@@ -62,7 +69,8 @@ Java_com_offline_llm_agent_NativeLlamaEngine_unloadModel(JNIEnv *, jobject) {
     if (g_backend_ready.exchange(false)) {
         llama_backend_free();
     }
-    LOGI("Model, context, and backend completely freed");
+    purge_native_heap();
+    LOGI("Model, context, and Bionic heap completely purged");
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
@@ -75,7 +83,7 @@ Java_com_offline_llm_agent_NativeLlamaEngine_loadModel(
     if (!modelPath) return JNI_FALSE;
     if (g_ctx) { llama_free(g_ctx); g_ctx = nullptr; }
     if (g_model) { llama_model_free(g_model); g_model = nullptr; }
-
+    purge_native_heap();
     const char *rawPath = env->GetStringUTFChars(modelPath, nullptr);
     std::string path(rawPath ? rawPath : "");
     if (rawPath) env->ReleaseStringUTFChars(modelPath, rawPath);
@@ -110,6 +118,7 @@ Java_com_offline_llm_agent_NativeLlamaEngine_loadModel(
         LOGE("llama_init_from_model failed");
         llama_model_free(g_model);
         g_model = nullptr;
+        purge_native_heap();
         return JNI_FALSE;
     }
 
