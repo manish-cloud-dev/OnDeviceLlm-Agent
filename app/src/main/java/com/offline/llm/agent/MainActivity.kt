@@ -197,11 +197,22 @@ fun AgentScreen(
                     Text("Pick .gguf")
                 }
 
-                Button(
-                    onClick = { state.selectedModel?.let { viewModel.selectAndLoadModel(it) } },
-                    enabled = state.selectedModel != null && !state.isModelLoading
-                ) {
-                    Text(if (state.isModelLoading) "..." else "Load")
+                if (state.isModelLoaded) {
+                    OutlinedButton(
+                        onClick = { viewModel.shutdownAndRelease() },
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = Color(0xFFF87171)
+                        )
+                    ) {
+                        Text("Unload")
+                    }
+                } else {
+                    Button(
+                        onClick = { state.selectedModel?.let { viewModel.selectAndLoadModel(it) } },
+                        enabled = state.selectedModel != null && !state.isModelLoading
+                    ) {
+                        Text(if (state.isModelLoading) "..." else "Load")
+                    }
                 }
             }
 
