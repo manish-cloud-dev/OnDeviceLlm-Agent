@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.OfflineLLMAgent" parent="android:Theme.Material.NoActionBar" />
+
+    <style name="Theme.OfflineLLMAgent.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#0F172A</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_agent_logo</item>
+        <item name="postSplashScreenTheme">@style/Theme.OfflineLLMAgent</item>
+    </style>
+</resources>
+
