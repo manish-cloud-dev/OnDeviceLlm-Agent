@@ -1,14 +1,17 @@
 package com.offline.llm.agent
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class AgentUiState(
     val models: List<LocalModelFile> = emptyList(),
@@ -17,7 +20,7 @@ data class AgentUiState(
     val isModelLoading: Boolean = false,
     val isGenerating: Boolean = false,
     val messages: List<AgentMessage> = emptyList(),
-    val statusText: String = "Select a .gguf model to begin",
+    val statusText: String = "Tap 'Pick .gguf' to select your model",
     val memoryText: String = "",
     val perfText: String = "0.0 tok/s"
 )
@@ -48,11 +51,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 selectedModel = state.selectedModel ?: foundModels.firstOrNull(),
                 memoryText = "RAM: ${mem.availableMb} MB free / ${mem.totalMb} MB",
                 statusText = if (foundModels.isEmpty()) {
-                    "No .gguf files found in Download/models"
+                    "Tap 'Pick .gguf' to choose model from Download/models"
                 } else {
-                    state.statusText
+                    "Found ${foundModels.size} model(s)"
                 }
             )
+        }
+    }
+
+    fun importAndLoadModel(uri: Uri) {
+        stopGeneration()
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isModelLoading = true,
+                    statusText = "Importing .gguf model to app storage..."
+                )
+            }
+            val imported = withContext(Dispatchers.IO) {
+                storageManager.importModelFromUri(uri)
+            }
+            if (imported != null) {
+                refreshModelsAndMemory()
+                selectAndLoadModel(imported)
+            } else {
+                _uiState.update {
+                    it.copy(
+                        isModelLoading = false,
+                        statusText = "Failed to read selected file"
+                    )
+                }
+            }
         }
     }
 
@@ -196,4 +225,3 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         super.onCleared()
     }
 }
-
