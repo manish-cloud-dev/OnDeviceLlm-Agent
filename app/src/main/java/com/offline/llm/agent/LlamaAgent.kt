@@ -16,7 +16,7 @@ class LlamaAgent(
     private val tools: NativeHardwareTools,
     private val memoryGuardian: MemoryGuardian
 ) {
-    private val systemPrompt = """
+    private val agentSystemPrompt = """
 You are an offline Android AI agent. You can inspect the device and WhatsApp messages using JSON tool calls.
 Available tools:
 - {"tool": "get_device_status"} -> Returns battery percentage, Android SDK, and CPU architecture.
@@ -27,17 +27,24 @@ To use a tool, output ONLY a single JSON object like {"tool": "get_whatsapp_mess
 Otherwise, answer the user directly and concisely.
 """.trimIndent()
 
+    private val chatOnlySystemPrompt = """
+You are a helpful, accurate, and concise offline AI assistant. Answer the user's questions clearly and naturally.
+""".trimIndent()
+
     fun runTask(
         history: List<AgentMessage>,
         format: PromptFormat,
+        agentMode: Boolean = true,
         maxSteps: Int = 4
     ): Flow<AgentEvent> = flow {
-        val workingHistory = mutableListOf(AgentMessage("system", systemPrompt))
+        val activeSystemPrompt = if (agentMode) agentSystemPrompt else chatOnlySystemPrompt
+        val workingHistory = mutableListOf(AgentMessage("system", activeSystemPrompt))
         workingHistory.addAll(history)
 
         val tracker = PerformanceTracker()
+        val effectiveSteps = if (agentMode) maxSteps else 1
 
-        for (step in 1..maxSteps) {
+        for (step in 1..effectiveSteps) {
             val mem = memoryGuardian.checkMemory()
             if (!mem.isSafeToRun) {
                 emit(AgentEvent.Error("Low RAM (${mem.availableMb} MB free < 450 MB floor). Halting safely."))
@@ -56,6 +63,11 @@ Otherwise, answer the user directly and concisely.
                     stepBuffer.append(clean)
                     emit(AgentEvent.Token(clean, tracker.recordToken()))
                 }
+            }
+
+            if (!agentMode) {
+                emit(AgentEvent.Completed)
+                return@flow
             }
 
             val fullResponse = stepBuffer.toString().trim()
