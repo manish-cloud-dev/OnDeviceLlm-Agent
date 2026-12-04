@@ -1,5 +1,6 @@
 package com.offline.llm.agent
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -7,6 +8,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.Environment
 import android.os.StatFs
+import android.provider.Settings
 import org.json.JSONObject
 
 class NativeHardwareTools(private val context: Context) {
@@ -15,6 +17,7 @@ class NativeHardwareTools(private val context: Context) {
         return when (toolName.trim()) {
             "get_device_status" -> getDeviceStatus()
             "check_storage" -> checkStorage()
+            "get_whatsapp_messages" -> getWhatsAppMessages()
             else -> JSONObject().apply {
                 put("error", "Unknown tool: $toolName")
             }.toString()
@@ -47,6 +50,25 @@ class NativeHardwareTools(private val context: Context) {
         return JSONObject().apply {
             put("free_storage_gb", String.format("%.2f", availableBytes / (1024.0 * 1024.0 * 1024.0)))
             put("total_storage_gb", String.format("%.2f", totalBytes / (1024.0 * 1024.0 * 1024.0)))
+        }.toString()
+    }
+
+    private fun getWhatsAppMessages(): String {
+        val enabledListeners = Settings.Secure.getString(
+            context.contentResolver,
+            "enabled_notification_listeners"
+        ).orEmpty()
+        val myComponent = ComponentName(context, AgentNotificationListener::class.java).flattenToString()
+        val hasPermission = enabledListeners.contains(myComponent)
+
+        val messages = AgentNotificationListener.readCachedWhatsAppMessages(context, limit = 5)
+        return JSONObject().apply {
+            put("listener_enabled", hasPermission)
+            put("count", messages.length())
+            put("messages", messages)
+            if (!hasPermission) {
+                put("note", "Enable Notification Access for Offline LLM Agent in Android Settings")
+            }
         }.toString()
     }
 }
