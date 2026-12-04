@@ -2,7 +2,9 @@ package com.offline.llm.agent
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -12,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.*
@@ -54,9 +57,18 @@ fun AgentScreen(
     onQuitApp: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsState()
+
     var inputText by remember { mutableStateOf("") }
     var dropdownExpanded by remember { mutableStateOf(false) }
     var showQuitDialog by remember { mutableStateOf(false) }
+
+    val modelPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importAndLoadModel(uri)
+        }
+    }
 
     if (showQuitDialog) {
         AlertDialog(
@@ -110,11 +122,10 @@ fun AgentScreen(
                 .padding(padding)
                 .padding(12.dp)
         ) {
-            // Model Selector Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Box(modifier = Modifier.weight(1f)) {
                     OutlinedButton(
@@ -125,7 +136,7 @@ fun AgentScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = state.selectedModel?.name ?: "Scan .gguf Models",
+                            text = state.selectedModel?.name ?: "Saved Models (${state.models.size})",
                             maxLines = 1
                         )
                     }
@@ -133,38 +144,51 @@ fun AgentScreen(
                         expanded = dropdownExpanded,
                         onDismissRequest = { dropdownExpanded = false }
                     ) {
-                        state.models.forEach { model ->
+                        if (state.models.isEmpty()) {
                             DropdownMenuItem(
-                                text = { Text("${model.name} (${model.sizeMb} MB)") },
-                                onClick = {
-                                    dropdownExpanded = false
-                                    viewModel.selectAndLoadModel(model)
-                                }
+                                text = { Text("No imported models yet") },
+                                onClick = { dropdownExpanded = false }
                             )
+                        } else {
+                            state.models.forEach { model ->
+                                DropdownMenuItem(
+                                    text = { Text("${model.name} (${model.sizeMb} MB)") },
+                                    onClick = {
+                                        dropdownExpanded = false
+                                        viewModel.selectAndLoadModel(model)
+                                    }
+                                )
+                            }
                         }
                     }
+                }
+                FilledTonalButton(
+                    onClick = { modelPickerLauncher.launch(arrayOf("*/*")) },
+                    enabled = !state.isModelLoading
+                ) {
+                    Icon(Icons.Default.FolderOpen, contentDescription = "Pick GGUF", modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Pick .gguf")
                 }
 
                 Button(
                     onClick = { state.selectedModel?.let { viewModel.selectAndLoadModel(it) } },
                     enabled = state.selectedModel != null && !state.isModelLoading
                 ) {
-                    Text(if (state.isModelLoading) "Loading..." else "Load")
+                    Text(if (state.isModelLoading) "..." else "Load")
                 }
             }
 
-            // Telemetry Bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(state.statusText, fontSize = 12.sp, color = Color.LightGray)
+                Text(state.statusText, fontSize = 12.sp, color = Color.LightGray, modifier = Modifier.weight(1f))
                 Text(state.perfText, fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = Color(0xFF4ADE80))
             }
 
-            // Chat / Agent Terminal Output
             LazyColumn(
                 modifier = Modifier
                     .weight(1f)
@@ -209,7 +233,6 @@ fun AgentScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Prompt Input Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -245,4 +268,3 @@ fun AgentScreen(
         }
     }
 }
-
