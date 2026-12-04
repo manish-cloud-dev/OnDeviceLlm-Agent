@@ -220,10 +220,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
     }
-
+    
     fun shutdownAndRelease() {
         stopGeneration()
-        engine.unloadModel()
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                engine.unloadModel()
+            }
+            val mem = memoryGuardian.checkMemory()
+            _uiState.update {
+                it.copy(
+                    isModelLoaded = false,
+                    isGenerating = false,
+                    backendText = "Compute: Unloaded",
+                    memoryText = "RAM: ${mem.availableMb} MB free / ${mem.totalMb} MB",
+                    perfText = "0.0 tok/s",
+                    statusText = "Model unloaded from RAM"
+                )
+            }
+        }
     }
 
     override fun onCleared() {
