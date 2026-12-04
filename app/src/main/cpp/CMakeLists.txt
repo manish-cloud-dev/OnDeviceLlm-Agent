@@ -4,9 +4,9 @@ project("llama_jni")
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# Force Release-level optimization for ggml/llama even in Debug APKs
-set(CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG} -O3 -DNDEBUG -march=armv8.2-a+dotprod+fp16")
-set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -O3 -DNDEBUG -march=armv8.2-a+dotprod+fp16")
+# Enable -O3 optimization in Debug builds without overriding llama.cpp's ARM SIMD flags
+set(CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG} -O3 -DNDEBUG")
+set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -O3 -DNDEBUG")
 
 # Disable unnecessary llama.cpp targets
 set(LLAMA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
@@ -21,7 +21,6 @@ add_subdirectory(llama.cpp)
 add_library(llama_jni SHARED llama_jni.cpp)
 
 target_compile_options(llama_jni PRIVATE
-    -march=armv8.2-a+dotprod+fp16
     -O3
     -ffast-math
 )
