@@ -22,6 +22,7 @@ data class AgentUiState(
     val messages: List<AgentMessage> = emptyList(),
     val statusText: String = "Tap 'Pick .gguf' to select your model",
     val memoryText: String = "",
+    val backendText: String = "Compute: CPU (ARM64 NEON)",
     val perfText: String = "0.0 tok/s"
 )
 
@@ -104,13 +105,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     statusText = "Loading ${model.name} (${model.sizeMb} MB)..."
                 )
             }
-            val ok = engine.load(model.path, contextSize = 2048)
+            val ok = engine.load(model.path, contextSize = 1024)
             val updatedMem = memoryGuardian.checkMemory()
+            val hwInfo = if (ok) engine.getBackendInfo() else "Compute: Unloaded"
             _uiState.update {
                 it.copy(
                     isModelLoading = false,
                     isModelLoaded = ok,
                     memoryText = "RAM: ${updatedMem.availableMb} MB free / ${updatedMem.totalMb} MB",
+                    backendText = "Compute: $hwInfo",
                     statusText = if (ok) "Ready: ${model.name}" else "Failed to load ${model.name}"
                 )
             }
@@ -124,10 +127,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         stopGeneration()
 
-        val updatedHistory = _uiState.value.messages + AgentMessage("user", trimmed)
+        // Keep only the last 6 messages to stay safely within n_ctx=1024 and prevent RAM growth
+        val recentHistory = _uiState.value.messages.takeLast(6) + AgentMessage("user", trimmed)
         _uiState.update {
             it.copy(
-                messages = updatedHistory + AgentMessage("assistant", ""),
+                messages = recentHistory + AgentMessage("assistant", ""),
                 isGenerating = true,
                 statusText = "Agent thinking..."
             )
@@ -136,9 +140,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val format = ChatTemplateParser.detectFormat(currentModel.name)
 
         activeJob = viewModelScope.launch {
-            agent.runTask(updatedHistory, format).collect { event ->
+            agent.runTask(recentHistory, format).collect { event ->
                 when (event) {
                     is AgentEvent.Token -> {
+                        val mem = memoryGuardian.checkMemory()
                         _uiState.update { state ->
                             val list = state.messages.toMutableList()
                             val last = list.lastOrNull()
@@ -149,6 +154,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             }
                             state.copy(
                                 messages = list,
+                                memoryText = "RAM: ${mem.availableMb} MB free / ${mem.totalMb} MB",
                                 perfText = String.format(
                                     "%.1f tok/s | TTFT %d ms",
                                     event.metrics.tokensPerSec,
