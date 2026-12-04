@@ -18,6 +18,7 @@ class NativeLlamaEngine {
     private var isInitialized = false
 
     external fun initBackend()
+    external fun getBackendInfo(): String
     external fun loadModel(modelPath: String, nCtx: Int, nThreads: Int): Boolean
     external fun generateStream(prompt: String, maxTokens: Int, callback: LlamaTokenCallback)
     external fun stopGeneration()
@@ -30,13 +31,14 @@ class NativeLlamaEngine {
         }
     }
 
-    suspend fun load(path: String, contextSize: Int = 2048): Boolean = withContext(Dispatchers.IO) {
+    suspend fun load(path: String, contextSize: Int = 1024): Boolean = withContext(Dispatchers.IO) {
         initializeIfNeeded()
-        val optimalThreads = Runtime.getRuntime().availableProcessors().coerceIn(2, 6)
+        // Cap at 4 threads to target big performance cores and prevent RAM/thermal spikes
+        val optimalThreads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
         loadModel(path, contextSize, optimalThreads)
     }
 
-    fun streamCompletion(prompt: String, maxTokens: Int = 512): Flow<String> = callbackFlow {
+    fun streamCompletion(prompt: String, maxTokens: Int = 256): Flow<String> = callbackFlow {
         val callback = LlamaTokenCallback { token ->
             trySend(token)
         }
