@@ -33,8 +33,6 @@ Java_com_offline_llm_agent_NativeLlamaEngine_loadModel(
 
     const char* path = env->GetStringUTFChars(jModelPath, nullptr);
     llama_model_params mparams = llama_model_default_params();
-    mparams.use_mmap = true;
-    mparams.use_mlock = false;
 
     g_model = llama_model_load_from_file(path, mparams);
     env->ReleaseStringUTFChars(jModelPath, path);
@@ -58,7 +56,7 @@ Java_com_offline_llm_agent_NativeLlamaEngine_loadModel(
         return JNI_FALSE;
     }
 
-    LOGI("Model loaded with mmap enabled (n_ctx=%d)", nCtx);
+    LOGI("Model loaded with default mmap mode (n_ctx=%d)", nCtx);
     return JNI_TRUE;
 }
 
