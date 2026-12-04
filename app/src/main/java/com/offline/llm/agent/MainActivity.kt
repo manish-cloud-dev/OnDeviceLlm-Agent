@@ -98,7 +98,6 @@ fun AgentScreen(
                     Column {
                         Text("Offline LLM Agent", fontSize = 17.sp, fontWeight = FontWeight.Bold)
                         Text(state.memoryText, fontSize = 11.sp, color = Color(0xFF38BDF8))
-                        Text(state.backendText, fontSize = 10.sp, color = Color(0xFFFBBF24))
                     }
                 },
                 actions = {
@@ -121,8 +120,24 @@ fun AgentScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(12.dp)
+                .padding(horizontal = 12.dp, vertical = 6.dp)
         ) {
+            Surface(
+                color = Color(0xFF1E293B),
+                shape = RoundedCornerShape(6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+            ) {
+                Text(
+                    text = state.backendText,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFFFBBF24),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
