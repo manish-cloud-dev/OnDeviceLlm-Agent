@@ -107,7 +107,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             val ok = engine.load(model.path, contextSize = 1024)
             val updatedMem = memoryGuardian.checkMemory()
-            val hwInfo = if (ok) engine.getBackendInfo() else "Compute: Unloaded"
+            val hwInfo = if (ok) engine.getBackendInfo() else "Unloaded"
             _uiState.update {
                 it.copy(
                     isModelLoading = false,
@@ -119,7 +119,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
-
     fun sendUserMessage(input: String) {
         val trimmed = input.trim()
         val currentModel = _uiState.value.selectedModel
@@ -127,7 +126,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         stopGeneration()
 
-        // Keep only the last 6 messages to stay safely within n_ctx=1024 and prevent RAM growth
         val recentHistory = _uiState.value.messages.takeLast(6) + AgentMessage("user", trimmed)
         _uiState.update {
             it.copy(
@@ -211,22 +209,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun restartSession() {
         stopGeneration()
-        refreshModelsAndMemory()
+        val mem = memoryGuardian.checkMemory()
         _uiState.update {
             it.copy(
                 messages = emptyList(),
+                memoryText = "RAM: ${mem.availableMb} MB free / ${mem.totalMb} MB",
                 perfText = "0.0 tok/s",
                 statusText = if (it.isModelLoaded) "Session restarted" else "Select a model"
             )
         }
     }
-    
+
     fun shutdownAndRelease() {
         stopGeneration()
         viewModelScope.launch {
+            _uiState.update { it.copy(statusText = "Unloading model from RAM...") }
             withContext(Dispatchers.IO) {
                 engine.unloadModel()
             }
+            System.gc()
             val mem = memoryGuardian.checkMemory()
             _uiState.update {
                 it.copy(
@@ -235,14 +236,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     backendText = "Compute: Unloaded",
                     memoryText = "RAM: ${mem.availableMb} MB free / ${mem.totalMb} MB",
                     perfText = "0.0 tok/s",
-                    statusText = "Model unloaded from RAM"
+                    statusText = "Model unloaded & RAM purged"
                 )
             }
         }
     }
 
     override fun onCleared() {
-        shutdownAndRelease()
+        engine.stopGeneration()
+        engine.unloadModel()
         super.onCleared()
     }
 }
