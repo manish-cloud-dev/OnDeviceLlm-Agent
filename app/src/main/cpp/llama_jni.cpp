@@ -2,6 +2,7 @@
 #include <string>
 #include <vector>
 #include <atomic>
+#include <mutex>
 #include <algorithm>
 #include <cstdio>
 #include <sys/stat.h>
@@ -14,6 +15,7 @@
 
 static llama_model *g_model = nullptr;
 static llama_context *g_ctx = nullptr;
+static std::mutex g_engine_mutex;
 static std::atomic<bool> g_backend_ready{false};
 static std::atomic<bool> g_abort{false};
 
@@ -48,6 +50,7 @@ Java_com_offline_llm_agent_NativeLlamaEngine_stopGeneration(JNIEnv *, jobject) {
 extern "C" JNIEXPORT void JNICALL
 Java_com_offline_llm_agent_NativeLlamaEngine_unloadModel(JNIEnv *, jobject) {
     g_abort.store(true);
+    std::lock_guard<std::mutex> lock(g_engine_mutex);
     if (g_ctx) {
         llama_free(g_ctx);
         g_ctx = nullptr;
@@ -56,12 +59,17 @@ Java_com_offline_llm_agent_NativeLlamaEngine_unloadModel(JNIEnv *, jobject) {
         llama_model_free(g_model);
         g_model = nullptr;
     }
-    LOGI("Model and context unloaded");
+    if (g_backend_ready.exchange(false)) {
+        llama_backend_free();
+    }
+    LOGI("Model, context, and backend completely freed");
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_offline_llm_agent_NativeLlamaEngine_loadModel(
         JNIEnv *env, jobject, jstring modelPath, jint nCtx, jint nThreads) {
+    g_abort.store(true);
+    std::lock_guard<std::mutex> lock(g_engine_mutex);
     ensure_backend_initialized();
 
     if (!modelPath) return JNI_FALSE;
@@ -112,6 +120,7 @@ Java_com_offline_llm_agent_NativeLlamaEngine_loadModel(
 extern "C" JNIEXPORT void JNICALL
 Java_com_offline_llm_agent_NativeLlamaEngine_generateStream(
         JNIEnv *env, jobject, jstring promptStr, jint maxTokens, jobject callback) {
+    std::lock_guard<std::mutex> lock(g_engine_mutex);
     if (!g_model || !g_ctx || !promptStr || !callback) return;
 
     g_abort.store(false);
